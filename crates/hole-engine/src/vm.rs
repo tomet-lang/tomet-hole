@@ -1098,21 +1098,14 @@ mod tests {
             .unwrap();
         assert_eq!(m2.get("name").unwrap().text, "catasto");
         assert_eq!(m2.get("ver").unwrap().text, "1.0.0-alpha.1");
-        assert!(
-            bp_pre
-                .match_full("catasto@1.0.0-.blueprint.ctmt")
-                .is_none()
-        );
+        assert!(bp_pre.match_full("catasto@1.0.0-.blueprint.ctmt").is_none());
 
         let bp_full = make_blueprint_prog(true, true);
         let m3 = bp_full
             .match_full("catasto@1.0.0-alpha.1+20130313.exp.blueprint.ctmt")
             .unwrap();
         assert_eq!(m3.get("name").unwrap().text, "catasto");
-        assert_eq!(
-            m3.get("ver").unwrap().text,
-            "1.0.0-alpha.1+20130313.exp"
-        );
+        assert_eq!(m3.get("ver").unwrap().text, "1.0.0-alpha.1+20130313.exp");
         assert!(
             bp_full
                 .match_full("catasto@1.0.0-alpha.1+.blueprint.ctmt")

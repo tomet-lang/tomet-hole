@@ -3,7 +3,7 @@
 use std::fmt;
 
 use hole_engine::{BuiltinMatcher, CaseStyle, CharClass, DEFAULT_VERSION_PARTS, Pattern};
-use tomet_ast::{Block, Group, Hole, Inline, Tuple, Value};
+use tomet_ast::{Block, Hole, Inline, MetaGroup, Tuple, Value};
 use tomet_scalar::Scalar;
 
 pub use hole_engine;
@@ -56,7 +56,8 @@ pub fn compile_path_str(src: &str) -> Result<Pattern, CompileError> {
 
 /// Parses and compiles a Tomet pattern string under the given [`CompileMode`].
 pub fn compile_str_with_mode(src: &str, mode: CompileMode) -> Result<Pattern, CompileError> {
-    let doc = tomet_ast_parser::parse_file(src).map_err(|e| CompileError::new(e.to_string()))?;
+    let doc =
+        tomet_ast_parser::parse_document(src).map_err(|e| CompileError::new(e.to_string()))?;
     compile_blocks_with_mode(&doc.body, mode)
 }
 
@@ -142,7 +143,7 @@ pub fn compile_hole(hole: &Hole) -> Result<Pattern, CompileError> {
 pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern, CompileError> {
     let matcher_name = hole.matcher.as_ref().map(|m| m.name.as_str());
     let args = hole.data.args.as_ref();
-    let opts = hole.data.value.as_ref();
+    let opts = hole.data.meta.as_ref();
 
     let (bind_name, inner) = match matcher_name {
         None => {
@@ -231,9 +232,7 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
                 ));
             }
             if parts == Some(0) {
-                return Err(CompileError::new(
-                    "`<?version>` `parts` must be at least 1",
-                ));
+                return Err(CompileError::new("`<?version>` `parts` must be at least 1"));
             }
             if min_parts_opt == Some(0) {
                 return Err(CompileError::new(
@@ -526,7 +525,7 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
 }
 
 fn read_repeat_opts(
-    opts: Option<&Group>,
+    opts: Option<&MetaGroup>,
     default_min: usize,
     matcher: &str,
 ) -> Result<(usize, Option<usize>, bool), CompileError> {
@@ -546,7 +545,7 @@ fn read_repeat_opts(
 fn compile_sep_by(
     hole: &Hole,
     args: Option<&Tuple>,
-    opts: Option<&Group>,
+    opts: Option<&MetaGroup>,
     mode: CompileMode,
 ) -> Result<(Option<String>, Pattern), CompileError> {
     let (min, max, greedy) = read_repeat_opts(opts, 0, "sep_by")?;
@@ -645,7 +644,7 @@ fn require_no_content(hole: &Hole, matcher: &str) -> Result<(), CompileError> {
 }
 
 fn validate_opts(
-    opts: Option<&Group>,
+    opts: Option<&MetaGroup>,
     matcher: &str,
     allowed: &[&str],
 ) -> Result<(), CompileError> {
@@ -784,7 +783,7 @@ fn compile_value_pattern(val: &Value, mode: CompileMode) -> Result<Pattern, Comp
     }
 }
 
-fn opt_value<'a>(group: Option<&'a Group>, key: &str) -> Option<&'a Value> {
+fn opt_value<'a>(group: Option<&'a MetaGroup>, key: &str) -> Option<&'a Value> {
     let group = group?;
     group.0.iter().find_map(|e| match e {
         tomet_ast::Entry::Pair(k, v) if k == key => Some(v),
@@ -792,7 +791,7 @@ fn opt_value<'a>(group: Option<&'a Group>, key: &str) -> Option<&'a Value> {
     })
 }
 
-fn opt_int(group: Option<&Group>, key: &str) -> Result<Option<i64>, CompileError> {
+fn opt_int(group: Option<&MetaGroup>, key: &str) -> Result<Option<i64>, CompileError> {
     let Some(val) = opt_value(group, key) else {
         return Ok(None);
     };
@@ -804,7 +803,11 @@ fn opt_int(group: Option<&Group>, key: &str) -> Result<Option<i64>, CompileError
     }
 }
 
-fn opt_uint(group: Option<&Group>, key: &str, matcher: &str) -> Result<Option<u64>, CompileError> {
+fn opt_uint(
+    group: Option<&MetaGroup>,
+    key: &str,
+    matcher: &str,
+) -> Result<Option<u64>, CompileError> {
     let Some(val) = opt_int(group, key)? else {
         return Ok(None);
     };
@@ -816,7 +819,7 @@ fn opt_uint(group: Option<&Group>, key: &str, matcher: &str) -> Result<Option<u6
 }
 
 fn opt_usize(
-    group: Option<&Group>,
+    group: Option<&MetaGroup>,
     key: &str,
     matcher: &str,
 ) -> Result<Option<usize>, CompileError> {
@@ -830,7 +833,7 @@ fn opt_usize(
     })
 }
 
-fn opt_bool(group: Option<&Group>, key: &str) -> Result<Option<bool>, CompileError> {
+fn opt_bool(group: Option<&MetaGroup>, key: &str) -> Result<Option<bool>, CompileError> {
     let Some(val) = opt_value(group, key) else {
         return Ok(None);
     };
@@ -842,7 +845,7 @@ fn opt_bool(group: Option<&Group>, key: &str) -> Result<Option<bool>, CompileErr
     }
 }
 
-fn opt_text(group: Option<&Group>, key: &str) -> Result<Option<String>, CompileError> {
+fn opt_text(group: Option<&MetaGroup>, key: &str) -> Result<Option<String>, CompileError> {
     let Some(val) = opt_value(group, key) else {
         return Ok(None);
     };
