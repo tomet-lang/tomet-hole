@@ -10,7 +10,8 @@
   writ:    @file(tmtroot/schema/writ@1.0.0.vocabulary.tmt)
 )
 ::blueprint(
-  catasto: @file(tmtroot/schema/catasto@1.0.0.blueprint.ctmt)
+  catasto:   @file(tmtroot/schema/catasto@1.0.0.blueprint.ctmt)
+  changelog: @file(tmtroot/schema/changelog.blueprint.tmt)
 )
 ::format(
   meta: (always_newline: true)

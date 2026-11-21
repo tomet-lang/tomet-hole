@@ -1,0 +1,12 @@
+::kind(shelf)
+
+book {
+  title: "tomet-hole docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:  "/tomet-hole"
+  kinds: ("*", "!config", "!index", "!blueprint", "!vocabulary")
+}

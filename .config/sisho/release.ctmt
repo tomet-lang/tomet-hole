@@ -1,0 +1,6 @@
+packages {
+  tomet-hole {
+    tag_prefix: v
+    changelog {
+      blueprint: "tmtroot/schema/changelog.blueprint.tmt"
+} } }
