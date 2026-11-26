@@ -9,7 +9,9 @@ pub mod program;
 pub mod template;
 pub mod vm;
 
-pub use pattern::{BuiltinMatcher, CaseStyle, CharClass, DEFAULT_NANOID_LENGTH, Pattern};
+pub use pattern::{
+    BuiltinMatcher, CaseStyle, CharClass, DEFAULT_NANOID_LENGTH, DEFAULT_VERSION_PARTS, Pattern,
+};
 pub use program::{Op, Program};
 pub use template::{Template, TemplateError};
 pub use vm::{Capture, Match};

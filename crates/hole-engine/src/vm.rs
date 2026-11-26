@@ -509,7 +509,7 @@ fn match_builtin(builtin: &BuiltinMatcher, s: &str) -> Option<usize> {
         BuiltinMatcher::Uint { min, max } => match_uint(s, *min, *max),
         BuiltinMatcher::Float => match_float(s),
         BuiltinMatcher::Bool => match_bool(s),
-        BuiltinMatcher::Version => match_version(s),
+        BuiltinMatcher::Version { .. } => None,
         BuiltinMatcher::Date => match_date(s),
         BuiltinMatcher::Datetime => match_datetime(s),
         BuiltinMatcher::Uuid => match_uuid(s),
@@ -612,55 +612,6 @@ fn match_uint(s: &str, min: Option<u64>, max: Option<u64>) -> Option<usize> {
 
 fn scan_digits(s: &str) -> usize {
     s.bytes().take_while(|b| b.is_ascii_digit()).count()
-}
-
-fn match_version(s: &str) -> Option<usize> {
-    let mut i = 0usize;
-    let major = scan_digits(&s[i..]);
-    if major == 0 {
-        return None;
-    }
-    i += major;
-    if !s[i..].starts_with('.') {
-        return None;
-    }
-    i += 1;
-    let minor = scan_digits(&s[i..]);
-    if minor == 0 {
-        return None;
-    }
-    i += minor;
-    if !s[i..].starts_with('.') {
-        return None;
-    }
-    i += 1;
-    let patch = scan_digits(&s[i..]);
-    if patch == 0 {
-        return None;
-    }
-    i += patch;
-
-    if s[i..].starts_with('-') {
-        let rest = &s[i + 1..];
-        let pre_len = rest
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'.')
-            .count();
-        if pre_len > 0 {
-            i += 1 + pre_len;
-        }
-    }
-    if s[i..].starts_with('+') {
-        let rest = &s[i + 1..];
-        let build_len = rest
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'.')
-            .count();
-        if build_len > 0 {
-            i += 1 + build_len;
-        }
-    }
-    Some(i)
 }
 
 fn two_digits_at(b: &[u8]) -> Option<u8> {
@@ -938,7 +889,7 @@ mod tests {
             Pattern::Not(Box::new(Pattern::lit("deprecated-"))),
             Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Kebab)).capture(Some("crate".into())),
             Pattern::lit("@"),
-            Pattern::Builtin(BuiltinMatcher::Version).capture(Some("ver".into())),
+            Pattern::version().capture(Some("ver".into())),
             Pattern::lit(".vocabulary.tmt"),
         ]);
         let prog = Program::compile(&pat);
@@ -950,6 +901,240 @@ mod tests {
             prog.match_full("deprecated-old@1.0.0.vocabulary.tmt")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn version_matcher_parts_pre_build_and_suffix_backtracking() {
+        // 1. Default 3-part version (no pre, no build)
+        let default_ver = Program::compile(&Pattern::version());
+        for ok in ["0.0.0", "1.0.0", "2026.11.26", "10.20.300"] {
+            assert!(
+                default_ver.is_full_match(ok),
+                "default version should match {ok}"
+            );
+        }
+        for bad in [
+            "",
+            "1",
+            "1.0",
+            "1.0.0.0",
+            "1.0.0-alpha",
+            "1.0.0+build",
+            "1.0.0-alpha+build",
+            "1.0.",
+            ".1.0.0",
+            "1..0.0",
+            "v1.0.0",
+        ] {
+            assert!(
+                !default_ver.is_full_match(bad),
+                "default version should reject {bad}"
+            );
+        }
+
+        // 2. Exact parts (1-part, 2-part, 4-part)
+        let exact_1 = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 1,
+            max_parts: Some(1),
+            pre: false,
+            build: false,
+        }));
+        assert!(exact_1.is_full_match("1"));
+        assert!(exact_1.is_full_match("42"));
+        assert!(!exact_1.is_full_match("1.0"));
+
+        let exact_2 = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 2,
+            max_parts: Some(2),
+            pre: false,
+            build: false,
+        }));
+        assert!(exact_2.is_full_match("1.0"));
+        assert!(!exact_2.is_full_match("1"));
+        assert!(!exact_2.is_full_match("1.0.0"));
+
+        let exact_4 = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 4,
+            max_parts: Some(4),
+            pre: false,
+            build: false,
+        }));
+        assert!(exact_4.is_full_match("1.2.3.4"));
+        assert!(!exact_4.is_full_match("1.2.3"));
+        assert!(!exact_4.is_full_match("1.2.3.4.5"));
+
+        // 3. Bounded and unbounded part ranges
+        let range_2_3 = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 2,
+            max_parts: Some(3),
+            pre: false,
+            build: false,
+        }));
+        assert!(!range_2_3.is_full_match("1"));
+        assert!(range_2_3.is_full_match("1.2"));
+        assert!(range_2_3.is_full_match("1.2.3"));
+        assert!(!range_2_3.is_full_match("1.2.3.4"));
+
+        let range_2_unbounded = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 2,
+            max_parts: None,
+            pre: false,
+            build: false,
+        }));
+        assert!(!range_2_unbounded.is_full_match("1"));
+        assert!(range_2_unbounded.is_full_match("1.2"));
+        assert!(range_2_unbounded.is_full_match("1.2.3"));
+        assert!(range_2_unbounded.is_full_match("1.2.3.4.5.6"));
+
+        // 4. Pre-release and build metadata combinations
+        let pre_only = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 3,
+            max_parts: Some(3),
+            pre: true,
+            build: false,
+        }));
+        for ok in [
+            "1.0.0",
+            "1.0.0-alpha",
+            "1.0.0-alpha.1",
+            "1.0.0-0.3.7",
+            "1.0.0-x.7.z.92",
+            "1.0.0-x-y-z.--",
+        ] {
+            assert!(pre_only.is_full_match(ok), "pre_only should match {ok}");
+        }
+        assert!(!pre_only.is_full_match("1.0.0+20130313"));
+        assert!(!pre_only.is_full_match("1.0.0-alpha+20130313"));
+
+        let build_only = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 3,
+            max_parts: Some(3),
+            pre: false,
+            build: true,
+        }));
+        for ok in [
+            "1.0.0",
+            "1.0.0+20130313144700",
+            "1.0.0+exp.sha.5114f85",
+            "1.0.0+21AF26D3----117B344092BD",
+        ] {
+            assert!(build_only.is_full_match(ok), "build_only should match {ok}");
+        }
+        assert!(!build_only.is_full_match("1.0.0-alpha"));
+        assert!(!build_only.is_full_match("1.0.0-alpha+20130313"));
+
+        let pre_and_build = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 3,
+            max_parts: Some(3),
+            pre: true,
+            build: true,
+        }));
+        for ok in [
+            "1.0.0",
+            "1.0.0-alpha",
+            "1.0.0+20130313",
+            "1.0.0-beta+exp.sha.5114f85",
+            "1.0.0-alpha.1+20130313.exp",
+        ] {
+            assert!(
+                pre_and_build.is_full_match(ok),
+                "pre_and_build should match {ok}"
+            );
+        }
+
+        // 5. Reject malformed pre-release and build metadata
+        for bad in [
+            "1.0.0-",
+            "1.0.0+",
+            "1.0.0-alpha.",
+            "1.0.0-.alpha",
+            "1.0.0-alpha..1",
+            "1.0.0-alpha_1",
+            "1.0.0+build_1",
+            "1.0.0+build.",
+            "1.0.0+.build",
+            "1.0.0+build..1",
+            "1.0.0-alpha+",
+            "1.0.0-+build",
+        ] {
+            assert!(
+                !pre_and_build.is_full_match(bad),
+                "pre_and_build should reject malformed {bad}"
+            );
+        }
+
+        // 6. Dot-suffix backtracking when followed by `.blueprint.ctmt`
+        let make_blueprint_prog = |pre: bool, build: bool| {
+            Program::compile(&Pattern::seq(vec![
+                Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Kebab))
+                    .capture(Some("name".into())),
+                Pattern::lit("@"),
+                Pattern::Builtin(BuiltinMatcher::Version {
+                    min_parts: 3,
+                    max_parts: Some(3),
+                    pre,
+                    build,
+                })
+                .capture(Some("ver".into())),
+                Pattern::lit(".blueprint.ctmt"),
+            ]))
+        };
+
+        let bp_default = make_blueprint_prog(false, false);
+        let m1 = bp_default
+            .match_full("catasto@1.0.0.blueprint.ctmt")
+            .unwrap();
+        assert_eq!(m1.get("name").unwrap().text, "catasto");
+        assert_eq!(m1.get("ver").unwrap().text, "1.0.0");
+        assert!(
+            bp_default
+                .match_full("catasto@1.0.0-alpha.1.blueprint.ctmt")
+                .is_none()
+        );
+
+        let bp_pre = make_blueprint_prog(true, false);
+        let m2 = bp_pre
+            .match_full("catasto@1.0.0-alpha.1.blueprint.ctmt")
+            .unwrap();
+        assert_eq!(m2.get("name").unwrap().text, "catasto");
+        assert_eq!(m2.get("ver").unwrap().text, "1.0.0-alpha.1");
+        assert!(
+            bp_pre
+                .match_full("catasto@1.0.0-.blueprint.ctmt")
+                .is_none()
+        );
+
+        let bp_full = make_blueprint_prog(true, true);
+        let m3 = bp_full
+            .match_full("catasto@1.0.0-alpha.1+20130313.exp.blueprint.ctmt")
+            .unwrap();
+        assert_eq!(m3.get("name").unwrap().text, "catasto");
+        assert_eq!(
+            m3.get("ver").unwrap().text,
+            "1.0.0-alpha.1+20130313.exp"
+        );
+        assert!(
+            bp_full
+                .match_full("catasto@1.0.0-alpha.1+.blueprint.ctmt")
+                .is_none()
+        );
+
+        // Invalid bounds (`min_parts == 0` or `max_parts < min_parts`) fail cleanly
+        let invalid_zero = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 0,
+            max_parts: Some(3),
+            pre: false,
+            build: false,
+        }));
+        assert!(!invalid_zero.is_full_match("1.0.0"));
+
+        let invalid_order = Program::compile(&Pattern::Builtin(BuiltinMatcher::Version {
+            min_parts: 3,
+            max_parts: Some(2),
+            pre: false,
+            build: false,
+        }));
+        assert!(!invalid_order.is_full_match("1.0.0"));
     }
 
     #[test]

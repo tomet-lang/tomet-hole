@@ -107,6 +107,9 @@ pub enum CaseStyle {
 /// Default length of a NanoID when no explicit length is specified.
 pub const DEFAULT_NANOID_LENGTH: usize = 21;
 
+/// Default number of numeric components in a version (`MAJOR.MINOR.PATCH`).
+pub const DEFAULT_VERSION_PARTS: usize = 3;
+
 /// Built-in domain and type matchers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuiltinMatcher {
@@ -118,8 +121,13 @@ pub enum BuiltinMatcher {
     Float,
     /// Boolean literal (`true` or `false`).
     Bool,
-    /// Semantic version (`MAJOR.MINOR.PATCH` with optional `-pre` and `+build`).
-    Version,
+    /// Version (`<uint>(.<uint>)*` with optional `-<pre>` and `+<build>`).
+    Version {
+        min_parts: usize,
+        max_parts: Option<usize>,
+        pre: bool,
+        build: bool,
+    },
     /// ISO 8601 calendar date (`YYYY-MM-DD`).
     Date,
     /// ISO 8601 date or date-time (`YYYY-MM-DD`, optionally followed by `T` or space, time, and offset).
@@ -230,6 +238,16 @@ impl Pattern {
     /// Negative lookahead: succeeds (consuming zero bytes) iff `inner` fails.
     pub fn not_followed_by(inner: Pattern) -> Self {
         Self::Not(Box::new(inner))
+    }
+
+    /// Matches a default 3-part version (`MAJOR.MINOR.PATCH`) without pre-release or build metadata.
+    pub fn version() -> Self {
+        Self::Builtin(BuiltinMatcher::Version {
+            min_parts: DEFAULT_VERSION_PARTS,
+            max_parts: Some(DEFAULT_VERSION_PARTS),
+            pre: false,
+            build: false,
+        })
     }
 
     /// Matches a non-empty single path segment (never crosses `/`).

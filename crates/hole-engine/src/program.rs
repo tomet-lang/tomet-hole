@@ -114,6 +114,55 @@ impl CompileCtx {
                         Pattern::sep_by_range(seg, Pattern::lit("/"), *min_depth, *max_depth, true);
                     self.compile(&tree);
                 }
+                BuiltinMatcher::Version {
+                    min_parts,
+                    max_parts,
+                    pre,
+                    build,
+                } => {
+                    if *min_parts == 0 || max_parts.is_some_and(|m| m < *min_parts) {
+                        self.emit_fail();
+                        return;
+                    }
+                    let uint_part = Pattern::Builtin(BuiltinMatcher::Uint {
+                        min: None,
+                        max: None,
+                    });
+                    let mut parts = vec![Pattern::sep_by_range(
+                        uint_part,
+                        Pattern::lit("."),
+                        *min_parts,
+                        *max_parts,
+                        true,
+                    )];
+                    if *pre || *build {
+                        let ident_char = Pattern::chars(
+                            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-",
+                        );
+                        let ident = Pattern::seq(vec![
+                            Pattern::many1(ident_char.clone()),
+                            Pattern::not_followed_by(ident_char),
+                        ]);
+                        if *pre {
+                            parts.push(Pattern::opt(Pattern::seq(vec![
+                                Pattern::lit("-"),
+                                Pattern::sep_by1(ident.clone(), Pattern::lit(".")),
+                            ])));
+                        }
+                        if *build {
+                            parts.push(Pattern::opt(Pattern::seq(vec![
+                                Pattern::lit("+"),
+                                Pattern::sep_by1(ident, Pattern::lit(".")),
+                            ])));
+                        }
+                    }
+                    let ver = if parts.len() == 1 {
+                        parts.pop().unwrap()
+                    } else {
+                        Pattern::seq(parts)
+                    };
+                    self.compile(&ver);
+                }
                 _ => self.ops.push(Op::Builtin(b.clone())),
             },
             Pattern::Balanced { open, close } => {

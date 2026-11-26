@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use hole_engine::{BuiltinMatcher, CaseStyle, CharClass, Pattern};
+use hole_engine::{BuiltinMatcher, CaseStyle, CharClass, DEFAULT_VERSION_PARTS, Pattern};
 use tomet_ast::{Block, Group, Hole, Inline, Tuple, Value};
 use tomet_scalar::Scalar;
 
@@ -148,19 +148,28 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
         None => {
             let bind_name = take_no_positional_args(args, "<?>")?;
             let inner = match &hole.content {
-                Some(blocks) => compile_blocks_with_mode(blocks, mode)?,
+                Some(blocks) => {
+                    validate_opts(opts, "<?>", &[])?;
+                    compile_blocks_with_mode(blocks, mode)?
+                }
                 None => match mode {
                     CompileMode::Text => {
+                        validate_opts(opts, "<?>", &["cross_newline"])?;
                         let cross_newline = opt_bool(opts, "cross_newline")?.unwrap_or(false);
                         Pattern::many1(Pattern::AnyChar { cross_newline })
                     }
-                    CompileMode::Path => Pattern::Builtin(BuiltinMatcher::Seg),
+                    CompileMode::Path => {
+                        validate_opts(opts, "<?>", &[])?;
+                        Pattern::Builtin(BuiltinMatcher::Seg)
+                    }
                 },
             };
             (bind_name, inner)
         }
         Some("int") => {
+            require_no_content(hole, "int")?;
             let bind_name = take_no_positional_args(args, "int")?;
+            validate_opts(opts, "int", &["min", "max"])?;
             let min = opt_int(opts, "min")?;
             let max = opt_int(opts, "max")?;
             if let (Some(lo), Some(hi)) = (min, max) {
@@ -176,7 +185,9 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
             )
         }
         Some("uint") => {
+            require_no_content(hole, "uint")?;
             let bind_name = take_no_positional_args(args, "uint")?;
+            validate_opts(opts, "uint", &["min", "max"])?;
             let min = opt_uint(opts, "min", "uint")?;
             let max = opt_uint(opts, "max", "uint")?;
             if let (Some(lo), Some(hi)) = (min, max) {
@@ -192,31 +203,95 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
             )
         }
         Some("float") => {
+            require_no_content(hole, "float")?;
             let bind_name = take_no_positional_args(args, "float")?;
+            validate_opts(opts, "float", &[])?;
             (bind_name, Pattern::Builtin(BuiltinMatcher::Float))
         }
         Some("bool") => {
+            require_no_content(hole, "bool")?;
             let bind_name = take_no_positional_args(args, "bool")?;
+            validate_opts(opts, "bool", &[])?;
             (bind_name, Pattern::Builtin(BuiltinMatcher::Bool))
         }
         Some("version") => {
+            require_no_content(hole, "version")?;
             let bind_name = take_no_positional_args(args, "version")?;
-            (bind_name, Pattern::Builtin(BuiltinMatcher::Version))
+            validate_opts(
+                opts,
+                "version",
+                &["parts", "min_parts", "max_parts", "pre", "build"],
+            )?;
+            let parts = opt_usize(opts, "parts", "version")?;
+            let min_parts_opt = opt_usize(opts, "min_parts", "version")?;
+            let max_parts_opt = opt_usize(opts, "max_parts", "version")?;
+            if parts.is_some() && (min_parts_opt.is_some() || max_parts_opt.is_some()) {
+                return Err(CompileError::new(
+                    "`<?version>` `parts` cannot be combined with `min_parts` or `max_parts`",
+                ));
+            }
+            if parts == Some(0) {
+                return Err(CompileError::new(
+                    "`<?version>` `parts` must be at least 1",
+                ));
+            }
+            if min_parts_opt == Some(0) {
+                return Err(CompileError::new(
+                    "`<?version>` `min_parts` must be at least 1",
+                ));
+            }
+            if max_parts_opt == Some(0) {
+                return Err(CompileError::new(
+                    "`<?version>` `max_parts` must be at least 1",
+                ));
+            }
+            let (min_parts, max_parts) = match (parts, min_parts_opt, max_parts_opt) {
+                (Some(p), None, None) => (p, Some(p)),
+                (None, None, None) => (DEFAULT_VERSION_PARTS, Some(DEFAULT_VERSION_PARTS)),
+                (None, min, max) => (min.unwrap_or(1), max),
+                (Some(_), _, _) => unreachable!(),
+            };
+            if let Some(max) = max_parts {
+                if min_parts > max {
+                    return Err(CompileError::new(format!(
+                        "`<?version>` `min_parts` ({min_parts}) cannot exceed `max_parts` ({max})"
+                    )));
+                }
+            }
+            let pre = opt_bool(opts, "pre")?.unwrap_or(false);
+            let build = opt_bool(opts, "build")?.unwrap_or(false);
+            (
+                bind_name,
+                Pattern::Builtin(BuiltinMatcher::Version {
+                    min_parts,
+                    max_parts,
+                    pre,
+                    build,
+                }),
+            )
         }
         Some("date") => {
+            require_no_content(hole, "date")?;
             let bind_name = take_no_positional_args(args, "date")?;
+            validate_opts(opts, "date", &[])?;
             (bind_name, Pattern::Builtin(BuiltinMatcher::Date))
         }
         Some("datetime") => {
+            require_no_content(hole, "datetime")?;
             let bind_name = take_no_positional_args(args, "datetime")?;
+            validate_opts(opts, "datetime", &[])?;
             (bind_name, Pattern::Builtin(BuiltinMatcher::Datetime))
         }
         Some("uuid") => {
+            require_no_content(hole, "uuid")?;
             let bind_name = take_no_positional_args(args, "uuid")?;
+            validate_opts(opts, "uuid", &[])?;
             (bind_name, Pattern::Builtin(BuiltinMatcher::Uuid))
         }
         Some("nanoid") => {
+            require_no_content(hole, "nanoid")?;
             let bind_name = take_no_positional_args(args, "nanoid")?;
+            validate_opts(opts, "nanoid", &["length"])?;
             let length = opt_usize(opts, "length", "nanoid")?;
             if length == Some(0) {
                 return Err(CompileError::new("`<?nanoid>` `length` must be at least 1"));
@@ -227,53 +302,69 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
             )
         }
         Some("kebab") => {
+            require_no_content(hole, "kebab")?;
             let bind_name = take_no_positional_args(args, "kebab")?;
+            validate_opts(opts, "kebab", &[])?;
             (
                 bind_name,
                 Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Kebab)),
             )
         }
         Some("snake") => {
+            require_no_content(hole, "snake")?;
             let bind_name = take_no_positional_args(args, "snake")?;
+            validate_opts(opts, "snake", &[])?;
             (
                 bind_name,
                 Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Snake)),
             )
         }
         Some("camel") => {
+            require_no_content(hole, "camel")?;
             let bind_name = take_no_positional_args(args, "camel")?;
+            validate_opts(opts, "camel", &[])?;
             (
                 bind_name,
                 Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Camel)),
             )
         }
         Some("pascal") => {
+            require_no_content(hole, "pascal")?;
             let bind_name = take_no_positional_args(args, "pascal")?;
+            validate_opts(opts, "pascal", &[])?;
             (
                 bind_name,
                 Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Pascal)),
             )
         }
         Some("screaming_snake") => {
+            require_no_content(hole, "screaming_snake")?;
             let bind_name = take_no_positional_args(args, "screaming_snake")?;
+            validate_opts(opts, "screaming_snake", &[])?;
             (
                 bind_name,
                 Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::ScreamingSnake)),
             )
         }
         Some("slug") => {
+            require_no_content(hole, "slug")?;
             let bind_name = take_no_positional_args(args, "slug")?;
+            validate_opts(opts, "slug", &[])?;
             (
                 bind_name,
                 Pattern::Builtin(BuiltinMatcher::Case(CaseStyle::Slug)),
             )
         }
         Some("seg") => {
+            require_no_content(hole, "seg")?;
             let bind_name = take_no_positional_args(args, "seg")?;
+            validate_opts(opts, "seg", &[])?;
             (bind_name, Pattern::Builtin(BuiltinMatcher::Seg))
         }
         Some("tree") => {
+            require_no_content(hole, "tree")?;
             let bind_name = take_no_positional_args(args, "tree")?;
+            validate_opts(opts, "tree", &["min_depth", "max_depth"])?;
             let min_depth = opt_usize(opts, "min_depth", "tree")?.unwrap_or(1);
             let max_depth = opt_usize(opts, "max_depth", "tree")?;
             if let Some(max) = max_depth {
@@ -292,49 +383,71 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
             )
         }
         Some("digit") => {
+            require_no_content(hole, "digit")?;
             let bind_name = take_no_positional_args(args, "digit")?;
+            validate_opts(opts, "digit", &[])?;
             (bind_name, Pattern::Class(CharClass::Digit))
         }
         Some("alpha") => {
+            require_no_content(hole, "alpha")?;
             let bind_name = take_no_positional_args(args, "alpha")?;
+            validate_opts(opts, "alpha", &[])?;
             (bind_name, Pattern::Class(CharClass::Alpha))
         }
         Some("alnum") => {
+            require_no_content(hole, "alnum")?;
             let bind_name = take_no_positional_args(args, "alnum")?;
+            validate_opts(opts, "alnum", &[])?;
             (bind_name, Pattern::Class(CharClass::Alnum))
         }
         Some("hex") => {
+            require_no_content(hole, "hex")?;
             let bind_name = take_no_positional_args(args, "hex")?;
+            validate_opts(opts, "hex", &[])?;
             (bind_name, Pattern::Class(CharClass::Hex))
         }
         Some("ascii") => {
+            require_no_content(hole, "ascii")?;
             let bind_name = take_no_positional_args(args, "ascii")?;
+            validate_opts(opts, "ascii", &[])?;
             (bind_name, Pattern::Class(CharClass::Ascii))
         }
         Some("space") => {
+            require_no_content(hole, "space")?;
             let bind_name = take_no_positional_args(args, "space")?;
+            validate_opts(opts, "space", &[])?;
             (bind_name, Pattern::Class(CharClass::Space))
         }
         Some("non_space") => {
+            require_no_content(hole, "non_space")?;
             let bind_name = take_no_positional_args(args, "non_space")?;
+            validate_opts(opts, "non_space", &[])?;
             (bind_name, Pattern::Class(CharClass::NonSpace))
         }
         Some("word") => {
+            require_no_content(hole, "word")?;
             let bind_name = take_no_positional_args(args, "word")?;
+            validate_opts(opts, "word", &[])?;
             (bind_name, Pattern::Class(CharClass::Word))
         }
         Some("chars") => {
+            require_no_content(hole, "chars")?;
             let (bind_name, pos) = take_exact_positional_args(args, "chars", 1)?;
+            validate_opts(opts, "chars", &[])?;
             let set = require_text_arg(pos[0], "chars", "character set string")?;
             (bind_name, Pattern::chars(set))
         }
         Some("not_chars") => {
+            require_no_content(hole, "not_chars")?;
             let (bind_name, pos) = take_exact_positional_args(args, "not_chars", 1)?;
+            validate_opts(opts, "not_chars", &[])?;
             let set = require_text_arg(pos[0], "not_chars", "character set string")?;
             (bind_name, Pattern::not_chars(set))
         }
         Some("range") => {
+            require_no_content(hole, "range")?;
             let (bind_name, pos) = take_exact_positional_args(args, "range", 2)?;
+            validate_opts(opts, "range", &[])?;
             let start = require_char_arg(pos[0], "range", "start")?;
             let end = require_char_arg(pos[1], "range", "end")?;
             if start > end {
@@ -345,15 +458,18 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
             (bind_name, Pattern::range(start, end))
         }
         Some("opt") => {
+            validate_opts(opts, "opt", &[])?;
             let (bind_name, body) = resolve_inner_pattern(hole, args, "opt", mode)?;
             (bind_name, Pattern::opt(body))
         }
         Some("many") => {
+            validate_opts(opts, "many", &["min", "max", "greedy"])?;
             let (bind_name, body) = resolve_inner_pattern(hole, args, "many", mode)?;
             let (min, max, greedy) = read_repeat_opts(opts, 0, "many")?;
             (bind_name, Pattern::repeat(body, min, max, greedy))
         }
         Some("many1") => {
+            validate_opts(opts, "many1", &["min", "max", "greedy"])?;
             let (bind_name, body) = resolve_inner_pattern(hole, args, "many1", mode)?;
             let (min, max, greedy) = read_repeat_opts(opts, 1, "many1")?;
             if min < 1 {
@@ -361,22 +477,34 @@ pub fn compile_hole_with_mode(hole: &Hole, mode: CompileMode) -> Result<Pattern,
             }
             (bind_name, Pattern::repeat(body, min, max, greedy))
         }
-        Some("sep_by") => compile_sep_by(hole, args, opts, mode)?,
-        Some("alt") => compile_alt(args, mode)?,
+        Some("sep_by") => {
+            validate_opts(opts, "sep_by", &["min", "max", "greedy"])?;
+            compile_sep_by(hole, args, opts, mode)?
+        }
+        Some("alt") => {
+            require_no_content(hole, "alt")?;
+            validate_opts(opts, "alt", &[])?;
+            compile_alt(args, mode)?
+        }
         Some("not") => {
+            validate_opts(opts, "not", &[])?;
             let (bind_name, body) = resolve_inner_pattern(hole, args, "not", mode)?;
             (bind_name, Pattern::not_followed_by(body))
         }
         Some("not_followed_by") => {
+            validate_opts(opts, "not_followed_by", &[])?;
             let (bind_name, body) = resolve_inner_pattern(hole, args, "not_followed_by", mode)?;
             (bind_name, Pattern::not_followed_by(body))
         }
         Some("followed_by") => {
+            validate_opts(opts, "followed_by", &[])?;
             let (bind_name, body) = resolve_inner_pattern(hole, args, "followed_by", mode)?;
             (bind_name, Pattern::followed_by(body))
         }
         Some("balanced") => {
+            require_no_content(hole, "balanced")?;
             let bind_name = take_no_positional_args(args, "balanced")?;
+            validate_opts(opts, "balanced", &["open", "close"])?;
             let open = opt_text(opts, "open")?.unwrap_or_else(|| "(".to_string());
             let close = opt_text(opts, "close")?.unwrap_or_else(|| ")".to_string());
             if open.is_empty() || close.is_empty() {
@@ -451,7 +579,7 @@ fn resolve_inner_pattern(
         return Ok((bind_name, body));
     }
 
-    let unnamed = unnamed_entries(args);
+    let unnamed = positional_args(args, matcher)?;
     match unnamed.as_slice() {
         [val] if matches!(val, Value::Blocks(_) | Value::Hole(_)) => {
             Ok((None, compile_value_pattern(val, mode)?))
@@ -470,7 +598,7 @@ fn compile_alt(
     args: Option<&Tuple>,
     mode: CompileMode,
 ) -> Result<(Option<String>, Pattern), CompileError> {
-    let unnamed = unnamed_entries(args);
+    let unnamed = positional_args(args, "alt")?;
     let (bind_name, items): (Option<String>, Vec<&Value>) = match unnamed.as_slice() {
         [Value::Tuple(tuple)] => (None, tuple.values().collect()),
         [first, Value::Tuple(tuple)] => {
@@ -498,22 +626,89 @@ fn compile_alt(
     Ok((bind_name, Pattern::alt(branches)))
 }
 
-fn unnamed_entries(args: Option<&Tuple>) -> Vec<&Value> {
-    let Some(tuple) = args else {
-        return Vec::new();
+fn format_matcher_label(matcher: &str) -> String {
+    if matcher.starts_with("<?") {
+        matcher.to_string()
+    } else {
+        format!("<?{matcher}>")
+    }
+}
+
+fn require_no_content(hole: &Hole, matcher: &str) -> Result<(), CompileError> {
+    if hole.content.is_some() {
+        let label = format_matcher_label(matcher);
+        return Err(CompileError::new(format!(
+            "`{label}` does not accept `[content]`"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_opts(
+    opts: Option<&Group>,
+    matcher: &str,
+    allowed: &[&str],
+) -> Result<(), CompileError> {
+    let Some(group) = opts else {
+        return Ok(());
     };
-    tuple
-        .entries()
-        .filter(|e| e.name().is_none())
-        .map(|e| e.value())
-        .collect()
+    let label = format_matcher_label(matcher);
+    if allowed.is_empty() && !group.0.is_empty() {
+        return Err(CompileError::new(format!(
+            "`{label}` does not accept options in `{{...}}`"
+        )));
+    }
+    let mut seen = Vec::with_capacity(group.0.len());
+    for entry in &group.0 {
+        match entry {
+            tomet_ast::Entry::Pair(key, _) => {
+                if !allowed.contains(&key.as_str()) {
+                    return Err(CompileError::new(format!(
+                        "unknown option `{key}` for `{label}`"
+                    )));
+                }
+                if seen.contains(&key.as_str()) {
+                    return Err(CompileError::new(format!(
+                        "duplicate option `{key}` for `{label}`"
+                    )));
+                }
+                seen.push(key.as_str());
+            }
+            _ => {
+                return Err(CompileError::new(format!(
+                    "options in `{{...}}` for `{label}` must be `key: value` pairs"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn positional_args<'a>(
+    args: Option<&'a Tuple>,
+    matcher: &str,
+) -> Result<Vec<&'a Value>, CompileError> {
+    let Some(tuple) = args else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(tuple.len());
+    for entry in tuple.entries() {
+        if let Some(key) = entry.name() {
+            let label = format_matcher_label(matcher);
+            return Err(CompileError::new(format!(
+                "named argument `{key}` in `{label}` must be passed in `{{...}}` options, not `(...)`"
+            )));
+        }
+        out.push(entry.value());
+    }
+    Ok(out)
 }
 
 fn take_no_positional_args(
     args: Option<&Tuple>,
     matcher: &str,
 ) -> Result<Option<String>, CompileError> {
-    let unnamed = unnamed_entries(args);
+    let unnamed = positional_args(args, matcher)?;
     match unnamed.as_slice() {
         [] => Ok(None),
         [first] => parse_bind_name_value(first, matcher).map(Some),
@@ -528,7 +723,7 @@ fn take_exact_positional_args<'a>(
     matcher: &str,
     count: usize,
 ) -> Result<(Option<String>, Vec<&'a Value>), CompileError> {
-    let unnamed = unnamed_entries(args);
+    let unnamed = positional_args(args, matcher)?;
     if unnamed.len() == count {
         Ok((None, unnamed))
     } else if unnamed.len() == count + 1 {
@@ -870,6 +1065,118 @@ mod tests {
     }
 
     #[test]
+    fn version_hole_defaults_options_and_blueprint_suffix() {
+        // Default `<?version>` matches 3-part numeric version without pre or build
+        let default_pat = compile_str("<?version(v)>").unwrap();
+        let default_prog = Program::compile(&default_pat);
+        assert_eq!(
+            default_prog
+                .match_full("1.0.0")
+                .unwrap()
+                .get("v")
+                .unwrap()
+                .text,
+            "1.0.0"
+        );
+        for bad in ["1", "1.0", "1.0.0.0", "1.0.0-alpha", "1.0.0+build"] {
+            assert!(
+                default_prog.match_full(bad).is_none(),
+                "default <?version> should reject {bad}"
+            );
+        }
+
+        // Blueprint filename pattern: `<?kebab><?opt>[@<?version>].blueprint.tmt`
+        let bp_pat = compile_str("<?kebab(pkg)><?opt>[@<?version(ver)>].blueprint.tmt").unwrap();
+        let bp_prog = Program::compile(&bp_pat);
+        let m_unversioned = bp_prog.match_full("crate.blueprint.tmt").unwrap();
+        assert_eq!(m_unversioned.get("pkg").unwrap().text, "crate");
+        assert!(m_unversioned.get("ver").is_none());
+
+        let m_versioned = bp_prog.match_full("catasto@1.0.0.blueprint.tmt").unwrap();
+        assert_eq!(m_versioned.get("pkg").unwrap().text, "catasto");
+        assert_eq!(m_versioned.get("ver").unwrap().text, "1.0.0");
+
+        for bad in [
+            "catasto@1.0.blueprint.tmt",
+            "catasto@1.0.0.0.blueprint.tmt",
+            "catasto@1.0.0-alpha.blueprint.tmt",
+            "catasto@1.0.0+build.blueprint.tmt",
+        ] {
+            assert!(
+                bp_prog.match_full(bad).is_none(),
+                "blueprint pattern should reject {bad}"
+            );
+        }
+
+        // `parts: 2`
+        let parts_2 = Program::compile(&compile_str("<?version{parts: 2}>").unwrap());
+        assert!(parts_2.is_full_match("1.0"));
+        assert!(!parts_2.is_full_match("1"));
+        assert!(!parts_2.is_full_match("1.0.0"));
+
+        // `min_parts: 2` (unbounded max)
+        let min_2 = Program::compile(&compile_str("<?version{min_parts: 2}>").unwrap());
+        assert!(!min_2.is_full_match("1"));
+        assert!(min_2.is_full_match("1.0"));
+        assert!(min_2.is_full_match("1.0.0"));
+        assert!(min_2.is_full_match("1.0.0.4"));
+
+        // `max_parts: 2` (min defaults to 1)
+        let max_2 = Program::compile(&compile_str("<?version{max_parts: 2}>").unwrap());
+        assert!(max_2.is_full_match("1"));
+        assert!(max_2.is_full_match("1.0"));
+        assert!(!max_2.is_full_match("1.0.0"));
+
+        // `min_parts: 2, max_parts: 3`
+        let min_2_max_3 =
+            Program::compile(&compile_str("<?version{min_parts: 2, max_parts: 3}>").unwrap());
+        assert!(!min_2_max_3.is_full_match("1"));
+        assert!(min_2_max_3.is_full_match("1.0"));
+        assert!(min_2_max_3.is_full_match("1.0.0"));
+        assert!(!min_2_max_3.is_full_match("1.0.0.0"));
+
+        // `pre: true`, `build: true`, and `.blueprint.ctmt` suffix backtracking
+        let pre_bp = Program::compile(
+            &compile_str("<?kebab(pkg)>@<?version(ver){pre: true}>.blueprint.ctmt").unwrap(),
+        );
+        let m_pre = pre_bp
+            .match_full("catasto@1.0.0-alpha.1.blueprint.ctmt")
+            .unwrap();
+        assert_eq!(m_pre.get("pkg").unwrap().text, "catasto");
+        assert_eq!(m_pre.get("ver").unwrap().text, "1.0.0-alpha.1");
+        assert!(
+            pre_bp
+                .match_full("catasto@1.0.0+build.1.blueprint.ctmt")
+                .is_none()
+        );
+
+        let build_bp = Program::compile(
+            &compile_str("<?kebab(pkg)>@<?version(ver){build: true}>.blueprint.ctmt").unwrap(),
+        );
+        let m_build = build_bp
+            .match_full("catasto@1.0.0+20130313.exp.blueprint.ctmt")
+            .unwrap();
+        assert_eq!(m_build.get("ver").unwrap().text, "1.0.0+20130313.exp");
+        assert!(
+            build_bp
+                .match_full("catasto@1.0.0-alpha.1.blueprint.ctmt")
+                .is_none()
+        );
+
+        let full_bp = Program::compile(
+            &compile_str("<?kebab(pkg)>@<?version(ver){pre: true, build: true}>.blueprint.ctmt")
+                .unwrap(),
+        );
+        let m_full = full_bp
+            .match_full("catasto@1.0.0-alpha.1+20130313.exp.blueprint.ctmt")
+            .unwrap();
+        assert_eq!(
+            m_full.get("ver").unwrap().text,
+            "1.0.0-alpha.1+20130313.exp"
+        );
+    }
+
+    #[test]
     fn rejects_invalid_options_and_arguments() {
         assert!(compile_str("<?nanoid{length: 0}>").is_err());
         assert!(compile_str("<?uint{min: -1}>").is_err());
@@ -877,5 +1184,25 @@ mod tests {
         assert!(compile_str("<?range(\"z\", \"a\")>").is_err());
         assert!(compile_str("<?range(\"ab\", \"z\")>").is_err());
         assert!(compile_str("<?many(items)>").is_err());
+
+        // `<?version>` invalid option combinations and bounds
+        assert!(compile_str("<?version{parts: 0}>").is_err());
+        assert!(compile_str("<?version{min_parts: 0}>").is_err());
+        assert!(compile_str("<?version{max_parts: 0}>").is_err());
+        assert!(compile_str("<?version{parts: -1}>").is_err());
+        assert!(compile_str("<?version{parts: 2, min_parts: 1}>").is_err());
+        assert!(compile_str("<?version{parts: 2, max_parts: 3}>").is_err());
+        assert!(compile_str("<?version{min_parts: 3, max_parts: 2}>").is_err());
+
+        // Unknown options, duplicate options, options in `(...)`, and unexpected `[content]`
+        assert!(compile_str("<?version{unknown: true}>").is_err());
+        assert!(compile_str("<?version{parts: 2, parts: 3}>").is_err());
+        assert!(compile_str("<?version(parts: 2)>").is_err());
+        assert!(compile_str("<?int(min: 1)>").is_err());
+        assert!(compile_str("<?kebab{min: 1}>").is_err());
+        assert!(compile_str("<?version>[1.0.0]").is_err());
+        assert!(compile_str("<?int>[42]").is_err());
+        assert!(compile_path_str("<?{cross_newline: true}>").is_err());
+        assert!(compile_str("<?{cross_newline: true}>[abc]").is_err());
     }
 }
