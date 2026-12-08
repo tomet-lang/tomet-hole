@@ -32,6 +32,5 @@
 "CLAUDE.md":      catasto.upstream(commonfiles, path: "CLAUDE.md")
 
 // --- Vendor Config ---
-".github/workflows/nix-ci.yml": catasto.upstream(commonfiles, path: ".github/workflows/nix-ci.yml")
-".github/workflows/pages.yml":  catasto.upstream(commonfiles, path: ".github/workflows/pages.yml")
-"nix/formatter.nix":            catasto.upstream(commonfiles, path: "nix/formatter.nix")
+".github/workflows/pages.yml": catasto.upstream(commonfiles, path: ".github/workflows/pages.yml")
+"nix/formatter.nix":           catasto.upstream(commonfiles, path: "nix/formatter.nix")
